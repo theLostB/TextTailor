@@ -16,7 +16,12 @@ export class MemStorage implements IStorage {
 
   async saveOcrResult(result: InsertOcrResult): Promise<OcrResult> {
     const id = this.currentId++;
-    const ocrResult: OcrResult = { ...result, id };
+    const ocrResult = {
+      id,
+      imageUrl: result.imageUrl,
+      originalText: Array.isArray(result.originalText) ? result.originalText : [],
+      editedText: Array.isArray(result.editedText) ? result.editedText : []
+    };
     this.results.set(id, ocrResult);
     return ocrResult;
   }

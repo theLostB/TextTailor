@@ -25,47 +25,57 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
       setIsProcessing(true);
       try {
-        // Convert base64 to blob for better processing
+        // Convert image to blob and create a clean URL
         const response = await fetch(ocrResult.imageUrl);
         const blob = await response.blob();
+        const imageUrl = URL.createObjectURL(blob);
 
-        // Configure Tesseract with more options
         const result = await Tesseract.recognize(
-          blob,
+          imageUrl,
           'eng',
           {
             logger: m => {
-              console.log(m);
-            },
-            tessedit_char_whitelist: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?@#$%&*()[]{}/<>-_+=:;"\'\\| ', // Include common characters
-            tessedit_pageseg_mode: '1', // Automatic page segmentation with OSD
+              if (m.status === 'recognizing text') {
+                console.log(`Progress: ${(m.progress * 100).toFixed(2)}%`);
+              }
+            }
           }
         );
 
         console.log('Tesseract result:', result);
 
-        if (!result.data.words || result.data.words.length === 0) {
-          throw new Error("No text detected in the image. Please ensure the image contains clear, readable text.");
-        }
-
-        const words = result.data.words.map(word => ({
+        const words = result.data.words?.map(word => ({
           text: word.text,
           bbox: [word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1] as [number, number, number, number],
           confidence: word.confidence,
+        })) || [];
+
+        if (words.length === 0) {
+          throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
+        }
+
+        const processedTexts = words.map(w => ({
+          text: w.text,
+          bbox: w.bbox
         }));
 
-        setEditableTexts(words.map(w => ({ text: w.text, bbox: w.bbox })));
+        setEditableTexts(processedTexts);
         saveMutation.mutate({
           ...ocrResult,
           originalText: words,
-          editedText: words.map(w => ({ text: w.text, bbox: w.bbox })),
+          editedText: processedTexts,
         });
+
+        // Clean up the object URL
+        URL.revokeObjectURL(imageUrl);
 
       } catch (error) {
         console.error("OCR Error:", error);
         toast({
-          title: "OCR failed",
-          description: error instanceof Error ? error.message : "Failed to process text in image. Please try with a different image or ensure the text is clearly visible.",
+          title: "OCR Processing Failed",
+          description: error instanceof Error 
+            ? error.message 
+            : "Failed to process text in image. Please ensure the image is clear and try again.",
           variant: "destructive",
         });
       } finally {
@@ -113,9 +123,10 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
   if (isProcessing) {
     return (
-      <div className="flex items-center justify-center p-8">
+      <div className="flex flex-col items-center justify-center p-8 space-y-4">
         <Loader2 className="w-8 h-8 animate-spin" />
-        <span className="ml-2">Processing image...</span>
+        <span className="text-sm text-muted-foreground">Processing image text...</span>
+        <span className="text-xs text-muted-foreground">This may take a few moments</span>
       </div>
     );
   }
