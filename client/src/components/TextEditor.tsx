@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import type { OcrResult } from "@shared/schema";
-import Tesseract from "tesseract.js";
+import { createWorker } from "tesseract.js";
 
 interface Props {
   ocrResult: OcrResult;
@@ -22,26 +22,38 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
   useEffect(() => {
     const processImage = async () => {
       if (!canvasRef.current || ocrResult.originalText.length > 0) return;
-      
+
       setIsProcessing(true);
       try {
-        const result = await Tesseract.recognize(ocrResult.imageUrl);
-        const words = result.data.words.map((word) => ({
+        const worker = await createWorker();
+        await worker.loadLanguage('eng');
+        await worker.initialize('eng');
+
+        const { data } = await worker.recognize(ocrResult.imageUrl);
+
+        if (!data.words || data.words.length === 0) {
+          throw new Error("No text detected in the image");
+        }
+
+        const words = data.words.map((word: any) => ({
           text: word.text,
           bbox: [word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1] as [number, number, number, number],
           confidence: word.confidence,
         }));
-        
+
         setEditableTexts(words.map(w => ({ text: w.text, bbox: w.bbox })));
         saveMutation.mutate({
           ...ocrResult,
           originalText: words,
           editedText: words.map(w => ({ text: w.text, bbox: w.bbox })),
         });
+
+        await worker.terminate();
       } catch (error) {
+        console.error("OCR Error:", error);
         toast({
           title: "OCR failed",
-          description: "Failed to process text in image",
+          description: error instanceof Error ? error.message : "Failed to process text in image",
           variant: "destructive",
         });
       } finally {
@@ -50,6 +62,27 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
     };
 
     processImage();
+  }, [ocrResult.imageUrl]);
+
+  useEffect(() => {
+    const loadImage = async () => {
+      if (!canvasRef.current) return;
+
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const img = new Image();
+      img.src = ocrResult.imageUrl;
+
+      img.onload = () => {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+      };
+    };
+
+    loadImage();
   }, [ocrResult.imageUrl]);
 
   const saveMutation = useMutation({
@@ -88,11 +121,12 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
               newTexts[i] = { ...text, text: e.target.value };
               setEditableTexts(newTexts);
             }}
-            className="absolute"
+            className="absolute border-primary/50 hover:border-primary focus:border-primary"
             style={{
               left: `${text.bbox[0]}px`,
               top: `${text.bbox[1]}px`,
               width: `${text.bbox[2] - text.bbox[0]}px`,
+              minWidth: '50px',
             }}
           />
         ))}
