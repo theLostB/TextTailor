@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import type { OcrResult } from "@shared/schema";
-import { createWorker } from "tesseract.js";
+import * as Tesseract from 'tesseract.js';
 
 interface Props {
   ocrResult: OcrResult;
@@ -25,17 +25,21 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
       setIsProcessing(true);
       try {
-        const worker = await createWorker();
-        await worker.loadLanguage('eng');
-        await worker.initialize('eng');
+        const result = await Tesseract.recognize(
+          ocrResult.imageUrl,
+          'eng',
+          {
+            logger: m => {
+              console.log(m);
+            }
+          }
+        );
 
-        const { data } = await worker.recognize(ocrResult.imageUrl);
-
-        if (!data.words || data.words.length === 0) {
+        if (!result.data.words || result.data.words.length === 0) {
           throw new Error("No text detected in the image");
         }
 
-        const words = data.words.map((word: any) => ({
+        const words = result.data.words.map(word => ({
           text: word.text,
           bbox: [word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1] as [number, number, number, number],
           confidence: word.confidence,
@@ -48,7 +52,6 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
           editedText: words.map(w => ({ text: w.text, bbox: w.bbox })),
         });
 
-        await worker.terminate();
       } catch (error) {
         console.error("OCR Error:", error);
         toast({
