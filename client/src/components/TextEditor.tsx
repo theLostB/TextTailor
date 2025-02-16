@@ -25,13 +25,30 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
       setIsProcessing(true);
       try {
-        // Convert image to blob and create a clean URL
-        const response = await fetch(ocrResult.imageUrl);
-        const blob = await response.blob();
-        const imageUrl = URL.createObjectURL(blob);
+        // Create an image element to load the base64 data
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = ocrResult.imageUrl;
+        });
+
+        // Draw image to canvas to get clean data
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error("Failed to get canvas context");
+
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+
+        // Get clean image data
+        const imageData = canvas.toDataURL('image/png');
 
         const result = await Tesseract.recognize(
-          imageUrl,
+          imageData,
           'eng',
           {
             logger: m => {
@@ -44,15 +61,15 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
         console.log('Tesseract result:', result);
 
-        const words = result.data.words?.map(word => ({
+        if (!result.data.words || result.data.words.length === 0) {
+          throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
+        }
+
+        const words = result.data.words.map(word => ({
           text: word.text,
           bbox: [word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1] as [number, number, number, number],
           confidence: word.confidence,
-        })) || [];
-
-        if (words.length === 0) {
-          throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
-        }
+        }));
 
         const processedTexts = words.map(w => ({
           text: w.text,
@@ -65,9 +82,6 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
           originalText: words,
           editedText: processedTexts,
         });
-
-        // Clean up the object URL
-        URL.revokeObjectURL(imageUrl);
 
       } catch (error) {
         console.error("OCR Error:", error);
