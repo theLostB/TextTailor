@@ -25,18 +25,27 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
       setIsProcessing(true);
       try {
+        // Convert base64 to blob for better processing
+        const response = await fetch(ocrResult.imageUrl);
+        const blob = await response.blob();
+
+        // Configure Tesseract with more options
         const result = await Tesseract.recognize(
-          ocrResult.imageUrl,
+          blob,
           'eng',
           {
             logger: m => {
               console.log(m);
-            }
+            },
+            tessedit_char_whitelist: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?@#$%&*()[]{}/<>-_+=:;"\'\\| ', // Include common characters
+            tessedit_pageseg_mode: '1', // Automatic page segmentation with OSD
           }
         );
 
+        console.log('Tesseract result:', result);
+
         if (!result.data.words || result.data.words.length === 0) {
-          throw new Error("No text detected in the image");
+          throw new Error("No text detected in the image. Please ensure the image contains clear, readable text.");
         }
 
         const words = result.data.words.map(word => ({
@@ -56,7 +65,7 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
         console.error("OCR Error:", error);
         toast({
           title: "OCR failed",
-          description: error instanceof Error ? error.message : "Failed to process text in image",
+          description: error instanceof Error ? error.message : "Failed to process text in image. Please try with a different image or ensure the text is clearly visible.",
           variant: "destructive",
         });
       } finally {
