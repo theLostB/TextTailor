@@ -15,8 +15,10 @@ interface Props {
 
 export default function TextEditor({ ocrResult, onSave }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [editableTexts, setEditableTexts] = useState(ocrResult.editedText);
+  const [scale, setScale] = useState(1);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -25,30 +27,33 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
       setIsProcessing(true);
       try {
-        // Create an image element to load the base64 data
         const img = new Image();
-        img.crossOrigin = "anonymous";
-
         await new Promise((resolve, reject) => {
           img.onload = resolve;
           img.onerror = reject;
           img.src = ocrResult.imageUrl;
         });
 
-        // Draw image to canvas to get clean data
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error("Failed to get canvas context");
 
-        canvas.width = img.width;
-        canvas.height = img.height;
-        ctx.drawImage(img, 0, 0);
+        // Set canvas size to match container width while maintaining aspect ratio
+        const container = containerRef.current;
+        if (container) {
+          const containerWidth = container.clientWidth;
+          const scale = containerWidth / img.width;
+          setScale(scale);
 
-        // Get clean image data
-        const imageData = canvas.toDataURL('image/png');
+          canvas.width = containerWidth;
+          canvas.height = img.height * scale;
+
+          ctx.scale(scale, scale);
+          ctx.drawImage(img, 0, 0);
+        }
 
         const result = await Tesseract.recognize(
-          imageData,
+          ocrResult.imageUrl,
           'eng',
           {
             logger: m => {
@@ -61,16 +66,15 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
         console.log('Tesseract result:', result);
 
-        if (!result.data.text || result.data.text.trim() === '') {
+        if (!result.data.words || result.data.words.length === 0) {
           throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
         }
 
-        // Extract words and their positions
-        const words = result.data.words?.map(w => ({
+        const words = result.data.words.map(w => ({
           text: w.text,
           bbox: [w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1] as [number, number, number, number],
           confidence: w.confidence,
-        })) || [];
+        }));
 
         const processedTexts = words.map(w => ({
           text: w.text,
@@ -101,27 +105,6 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
     processImage();
   }, [ocrResult.imageUrl]);
 
-  useEffect(() => {
-    const loadImage = async () => {
-      if (!canvasRef.current) return;
-
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      const img = new Image();
-      img.src = ocrResult.imageUrl;
-
-      img.onload = () => {
-        canvas.width = img.width;
-        canvas.height = img.height;
-        ctx.drawImage(img, 0, 0);
-      };
-    };
-
-    loadImage();
-  }, [ocrResult.imageUrl]);
-
   const saveMutation = useMutation({
     mutationFn: async (data: OcrResult) => {
       const res = await apiRequest("POST", `/api/ocr/${data.id}/save`, data);
@@ -148,30 +131,30 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="relative">
-        <canvas 
-          ref={canvasRef} 
-          className="w-full border rounded-lg shadow-sm"
-        />
-        {editableTexts.map((text, i) => (
-          <Input
-            key={i}
-            value={text.text}
-            onChange={(e) => {
-              const newTexts = [...editableTexts];
-              newTexts[i] = { ...text, text: e.target.value };
-              setEditableTexts(newTexts);
-            }}
-            className="absolute border-primary/50 hover:border-primary focus:border-primary bg-white/80"
-            style={{
-              left: `${text.bbox[0]}px`,
-              top: `${text.bbox[1]}px`,
-              width: `${Math.max(text.bbox[2] - text.bbox[0], 50)}px`,
-              minWidth: '50px',
-            }}
-          />
-        ))}
+      <div ref={containerRef} className="relative overflow-hidden border rounded-lg shadow-sm">
+        <canvas ref={canvasRef} className="w-full" />
+        <div className="absolute inset-0">
+          {editableTexts.map((text, i) => (
+            <Input
+              key={i}
+              value={text.text}
+              onChange={(e) => {
+                const newTexts = [...editableTexts];
+                newTexts[i] = { ...text, text: e.target.value };
+                setEditableTexts(newTexts);
+              }}
+              className="absolute border-primary/50 hover:border-primary focus:border-primary bg-white/80"
+              style={{
+                left: `${text.bbox[0] * scale}px`,
+                top: `${text.bbox[1] * scale}px`,
+                width: `${Math.max((text.bbox[2] - text.bbox[0]) * scale, 50)}px`,
+                minWidth: '50px',
+              }}
+            />
+          ))}
+        </div>
       </div>
+
       <Button
         onClick={() => {
           saveMutation.mutate({
