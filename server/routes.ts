@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { createServer } from "http";
 import multer from "multer";
 import { storage } from "./storage";
@@ -11,22 +11,30 @@ const upload = multer({
   },
 });
 
+interface MulterRequest extends Request {
+  file?: Express.Multer.File;
+}
+
 export async function registerRoutes(app: Express) {
-  app.post("/api/upload", upload.single("image"), async (req, res) => {
+  app.post("/api/upload", upload.single("image"), async (req: MulterRequest, res) => {
     if (!req.file) {
       return res.status(400).json({ message: "No image uploaded" });
     }
 
-    // In a real app, we'd store the image and return a URL
-    const mockImageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
-    
-    const result = await storage.saveOcrResult({
-      imageUrl: mockImageUrl,
-      originalText: [],
-      editedText: [],
-    });
+    try {
+      const mockImageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
 
-    res.json(result);
+      const result = await storage.saveOcrResult({
+        imageUrl: mockImageUrl,
+        originalText: [],
+        editedText: [],
+      });
+
+      res.json(result);
+    } catch (error) {
+      console.error("Upload error:", error);
+      res.status(500).json({ message: "Failed to process upload" });
+    }
   });
 
   app.post("/api/ocr/:id/save", async (req, res) => {

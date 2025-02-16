@@ -4,7 +4,6 @@ import { Card } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Upload } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
 import type { OcrResult } from "@shared/schema";
 
 interface Props {
@@ -18,13 +17,24 @@ export default function ImageUpload({ onUploadComplete }: Props) {
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("image", file);
-      const res = await apiRequest("POST", "/api/upload", formData);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.message || "Upload failed");
+      }
+
       return res.json();
     },
     onSuccess: (data) => {
       onUploadComplete(data);
     },
-    onError: (error) => {
+    onError: (error: Error) => {
       toast({
         title: "Upload failed",
         description: error.message,
@@ -67,6 +77,9 @@ export default function ImageUpload({ onUploadComplete }: Props) {
             Supports PNG and JPEG (max 5MB)
           </p>
         </div>
+        {uploadMutation.isPending && (
+          <p className="text-sm text-muted-foreground">Uploading...</p>
+        )}
       </div>
     </Card>
   );
