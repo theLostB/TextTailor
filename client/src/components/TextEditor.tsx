@@ -61,15 +61,16 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
 
         console.log('Tesseract result:', result);
 
-        if (!result.data.words || result.data.words.length === 0) {
+        if (!result.data.text || result.data.text.trim() === '') {
           throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
         }
 
-        const words = result.data.words.map(w => ({
+        // Extract words and their positions
+        const words = result.data.words?.map(w => ({
           text: w.text,
           bbox: [w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1] as [number, number, number, number],
           confidence: w.confidence,
-        }));
+        })) || [];
 
         const processedTexts = words.map(w => ({
           text: w.text,
@@ -148,7 +149,10 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
   return (
     <div className="space-y-4">
       <div className="relative">
-        <canvas ref={canvasRef} className="w-full" />
+        <canvas 
+          ref={canvasRef} 
+          className="w-full border rounded-lg shadow-sm"
+        />
         {editableTexts.map((text, i) => (
           <Input
             key={i}
@@ -158,11 +162,11 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
               newTexts[i] = { ...text, text: e.target.value };
               setEditableTexts(newTexts);
             }}
-            className="absolute border-primary/50 hover:border-primary focus:border-primary"
+            className="absolute border-primary/50 hover:border-primary focus:border-primary bg-white/80"
             style={{
               left: `${text.bbox[0]}px`,
               top: `${text.bbox[1]}px`,
-              width: `${text.bbox[2] - text.bbox[0]}px`,
+              width: `${Math.max(text.bbox[2] - text.bbox[0], 50)}px`,
               minWidth: '50px',
             }}
           />
@@ -176,6 +180,7 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
           });
         }}
         disabled={saveMutation.isPending}
+        className="w-full"
       >
         {saveMutation.isPending ? (
           <Loader2 className="w-4 h-4 animate-spin mr-2" />
