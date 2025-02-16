@@ -65,10 +65,10 @@ export default function TextEditor({ ocrResult, onSave }: Props) {
           throw new Error("No text was detected in the image. Please ensure the image contains clear, readable text and try again.");
         }
 
-        const words = result.data.words.map(word => ({
-          text: word.text,
-          bbox: [word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1] as [number, number, number, number],
-          confidence: word.confidence,
+        const words = result.data.words.map(w => ({
+          text: w.text,
+          bbox: [w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1] as [number, number, number, number],
+          confidence: w.confidence,
         }));
 
         const processedTexts = words.map(w => ({
